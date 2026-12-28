@@ -1,0 +1,35 @@
+name: Update contribution passport
+
+on:
+  schedule:
+    - cron: "23 */6 * * *" # every 6 hours, UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scripts/passport.py", "assets/glyphs/**", ".github/workflows/passport.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: passport
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Draw the passport
+        run: python3 scripts/passport.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Save it if anything changed
+        run: |
+          git add README.md assets/passport
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update contribution passport"
+          git pull --rebase
+          git push
