@@ -1,0 +1,39 @@
+name: Update dashboard
+
+on:
+  schedule:
+    - cron: "23 */6 * * *" # every 6 hours, UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scripts/dashboard.py", "assets/glyphs/**", ".github/workflows/dashboard.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dashboard
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Draw the dashboard
+        run: python3 scripts/dashboard.py "$RUNNER_TEMP/dashboard.svg"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # The image lives alone on the "dashboard" branch, as a single commit that is
+      # replaced each time. That keeps automated commits out of main.
+      - name: Publish it if anything changed
+        run: |
+          new="$RUNNER_TEMP/dashboard.svg"
+          if git fetch -q origin dashboard && git show FETCH_HEAD:dashboard.svg | cmp -s - "$new"; then
+            echo "No change"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          tree=$(printf '100644 blob %s\tdashboard.svg\n' "$(git hash-object -w "$new")" | git mktree)
+          git push --force origin "$(git commit-tree "$tree" -m "Update dashboard"):refs/heads/dashboard"
