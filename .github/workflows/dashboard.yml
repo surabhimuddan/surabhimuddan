@@ -4,9 +4,10 @@ on:
   schedule:
     - cron: "37 * * * *" # hourly
   workflow_dispatch:
+  delete: # puts the "dashboard" branch back if it gets deleted, because the picture lives there
   push:
     branches: [main]
-    paths: ["scripts/dashboard.py", "assets/glyphs/**", "assets/saturn/**", ".github/workflows/dashboard.yml"]
+    paths: ["scripts/dashboard.py", "assets/glyphs/**", "assets/space/**", ".github/workflows/dashboard.yml"]
 
 permissions:
   contents: write
