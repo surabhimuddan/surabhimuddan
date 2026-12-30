@@ -10,4 +10,4 @@ I don't have a perfectly mapped-out career path, and I'm not particularly intere
 
 Here to learn, create, collaborate, and discover what comes next.
 
-<a href="https://github.com/search?type=pullrequests&amp;q=author%3Asurabhimuddan+-user%3Asurabhimuddan+is%3Apr"><img src="https://raw.githubusercontent.com/surabhimuddan/surabhimuddan/dashboard/dashboard.svg" width="100%" alt="Dashboard of my open source contributions, with two koi swimming behind the numbers"></a>
+<a href="https://github.com/search?type=pullrequests&amp;q=author%3Asurabhimuddan+-user%3Asurabhimuddan+is%3Apr"><img src="https://raw.githubusercontent.com/surabhimuddan/surabhimuddan/dashboard/dashboard.svg" width="100%" alt="A cosy animated room that fills up as I contribute to other people's projects, with my contribution numbers"></a>

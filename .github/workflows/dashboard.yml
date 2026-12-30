@@ -2,7 +2,7 @@ name: Update dashboard
 
 on:
   schedule:
-    - cron: "23 */6 * * *" # every 6 hours, UTC
+    - cron: "37 * * * *" # hourly, so the light in the room keeps up with the time in India
   workflow_dispatch:
   push:
     branches: [main]
