@@ -76,21 +76,14 @@ def blur(image, radius):
 
 
 def background():
-    """White, with a black corona behind Saturn: the negative of a solar eclipse."""
+    """White, with a faint soft shadow hugging Saturn so it lifts off the page."""
     px, py = grid(W * SCALE, H * SCALE)
-    x, y = px / SCALE - CX, py / SCALE - CY - 8
-    along, across = x * np.cos(TILT) + y * np.sin(TILT), (-x * np.sin(TILT) + y * np.cos(TILT)) / .52
-    far, angle = np.hypot(along, across), np.arctan2(across, along)
-    spin = np.dstack([np.cos(angle), np.sin(angle), np.zeros_like(x)])
-    # Streamers: the edge reaches further out in some directions, plus fine radial wisps.
-    reach = 1 + .34 * (fbm(spin * 1.6 + 4, 31, 3) - .5) + .10 * (fbm(spin * 9 + 4, 47, 3) - .5)
-    wisps = fbm(np.dstack([spin[..., 0] * 14, spin[..., 1] * 14, far / 90]) + 20, 61, 4) - .5
-    m = far / reach + wisps * 20 * smooth(230, 340, far)
-    dark = 1 - smooth(250, 405, m)
-    dark = dark ** 1.15
-    ink = np.array([6, 5, 12])
-    paper = np.array([255, 255, 255])
-    return paper * (1 - dark[..., None]) + ink * dark[..., None]
+    x, y = px / SCALE - CX, py / SCALE - CY - 4
+    along, across = x * np.cos(TILT) + y * np.sin(TILT), -x * np.sin(TILT) + y * np.cos(TILT)
+    rings = np.exp(-(np.hypot(along / 235, across / 92)) ** 2.6)
+    globe = np.exp(-(np.hypot(x, y) / 142) ** 4)
+    dark = np.clip(.30 * rings + .20 * globe, 0, 1)[..., None]
+    return np.array([255, 255, 255]) * (1 - dark) + np.array([38, 30, 66]) * dark
 
 
 # --------------------------------------------------------------- Saturn
@@ -141,9 +134,9 @@ def saturn(aa=2):
     alpha, tone = ring(rho)
     around = np.arctan2(zr, x)
     beam = .5 + .75 * np.exp(-((around - 1.95) / .75) ** 2) + .55 * np.exp(-((around + 2.35) / .7) ** 2) + .3 * np.exp(-((around + .5) / .5) ** 2)
-    hue = ramp(rho, [(1.2, (150, 96, 150)), (1.45, (236, 148, 122)), (1.6, (255, 206, 164)), (1.8, (255, 238, 214)),
-                     (1.95, (255, 226, 206)), (2.08, (214, 196, 236)), (2.33, (130, 156, 255))])
-    light = hue * (tone * beam)[..., None] * 1.12
+    hue = ramp(rho, [(1.2, (96, 58, 110)), (1.45, (170, 82, 74)), (1.6, (214, 132, 78)), (1.8, (236, 178, 112)),
+                     (1.95, (206, 134, 104)), (2.08, (128, 100, 176)), (2.33, (62, 78, 176))])
+    light = hue * (tone * beam)[..., None] * .92
     front, back = alpha * (zr > 0), alpha * (zr <= 0)
 
     color, cover = np.zeros(d.shape + (3,)), np.zeros(d.shape)
@@ -153,7 +146,7 @@ def saturn(aa=2):
     color, cover = shrink(color), shrink(cover[..., None])
     # Bloom: bright parts spill light. It is added as light, then turned back into colour + alpha.
     hot = np.clip(color - 120, 0, None)
-    glow = blur(hot, 5) * .55 + blur(hot, 20) * .7 + blur(hot, 54) * .8
+    glow = blur(hot, 4) * .3 * cover
     glow *= np.array([1.05, .86, .74])
     color = color + glow
     cover = np.maximum(cover, np.clip(glow.max(-1, keepdims=True) / 255, 0, 1))
