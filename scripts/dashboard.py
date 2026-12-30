@@ -30,7 +30,8 @@ WIDTH, HEIGHT = 840, 580
 CX, CY, TILT, SIN = 420, 300, 14, .27          # must match render_space.py
 ORBITS = [(300, 58), (340, 76), (388, 104)]    # radius, seconds per lap
 MAX_MOONS, MAX_LABELS, MOON_LOOKS = 45, 6, 4
-INK, SOFT, GOLD, CORAL = "#fff6ec", "#b9b4d6", "#ffd9a8", "#ff8a6b"
+INK, SOFT, GOLD, CORAL = "#14121f", "#454056", "#a8620a", "#d1452b"
+LABEL = "#fff6ec"
 
 # ---------------------------------------------------------------- GitHub data
 
@@ -109,25 +110,47 @@ def sparkle(x, y, size, color, delay, seconds=4):
             f'<circle r="{size:.1f}" fill="url(#flare)"/><path d="{star}" fill="{color}"/><circle r="{size * .13:.1f}" fill="#fff"/></g></g>')
 
 
+def halo_distance(x, y):
+    """How far out in the black halo a point is: under 270 is solid black, over 400 is white."""
+    tilt, dx, dy = math.radians(TILT), x - CX, y - CY - 8
+    return math.hypot(dx * math.cos(tilt) + dy * math.sin(tilt), (dy * math.cos(tilt) - dx * math.sin(tilt)) / .52)
+
+
+def star_color(rng, x, y):
+    """Light stars on the halo, dark ones on the white, none in the grey between."""
+    far = halo_distance(x, y)
+    if far < 300:
+        return rng.choice(["#ffffff", "#ffffff", "#ffd9a8", "#ff9c7d", "#9dc3ff", "#d9b8ff"])
+    return rng.choice(["#14121f", "#14121f", "#4b3f8f", "#d1452b", "#c98a1c"]) if far > 415 else None
+
+
+def on_text(x, y):
+    return (x < 575 and 25 < y < 105) or (y > 495 and (x < 410 or x > 580))
+
+
 def sparkles():
-    rng, out, colors = random.Random(21), "", ["#ffffff", "#ffd9a8", "#ff9c7d", "#9dc3ff", "#d9b8ff"]
-    for i in range(110):
-        out += (f'<circle class="tw" style="animation-delay:{-rng.random() * 5:.1f}s" cx="{rng.uniform(8, WIDTH - 8):.0f}" '
-                f'cy="{rng.uniform(8, HEIGHT - 8):.0f}" r="{rng.choice([.7, .9, 1.2, 1.6])}" fill="{rng.choice(colors)}"/>')
-    placed = []
-    while len(placed) < 26:
+    rng, out, dots, placed = random.Random(21), "", 0, []
+    while dots < 150:
+        x, y = rng.uniform(8, WIDTH - 8), rng.uniform(8, HEIGHT - 8)
+        color = star_color(rng, x, y)
+        if color and not on_text(x, y):
+            dots += 1
+            out += (f'<circle class="tw" style="animation-delay:{-rng.random() * 5:.1f}s" cx="{x:.0f}" cy="{y:.0f}" '
+                    f'r="{rng.choice([.7, .9, 1.2, 1.6])}" fill="{color}"/>')
+    for _ in range(3000):
         x, y = rng.uniform(20, WIDTH - 20), rng.uniform(20, HEIGHT - 20)
-        text_area = (x < 560 and y < 115) or y > 505
-        if text_area or math.hypot(x - CX, y - CY) < 150 or any(math.hypot(x - a, y - b) < 62 for a, b in placed):
+        color = star_color(rng, x, y)
+        if (len(placed) >= 30 or not color or on_text(x, y) or math.hypot(x - CX, y - CY) < 135
+                or any(math.hypot(x - a, y - b) < 50 for a, b in placed)):
             continue
         placed.append((x, y))
-        out += sparkle(x, y, rng.choice([5, 6, 8, 10, 15]), rng.choice(colors), -rng.random() * 6, rng.uniform(3, 6.5))
+        out += sparkle(x, y, rng.choice([5, 6, 8, 10, 14]), color, -rng.random() * 6, rng.uniform(3, 6.5))
     return out
 
 
 def shooting_stars():
     out = ""
-    for i, (x, y, length) in enumerate([(130, 130, 120), (600, 40, 150), (40, 380, 100)]):
+    for i, (x, y, length) in enumerate([(590, 30, 120), (30, 125, 90), (30, 400, 100)]):
         out += (f'<g transform="translate({x} {y}) rotate({TILT + 12})"><rect class="shoot" style="animation-delay:{i * 4.3 + 1}s" '
                 f'width="{length}" height="1.8" rx=".9" fill="url(#trail)"/></g>')
     return out
@@ -147,7 +170,7 @@ def moon_shape(state, look, label):
         return '<circle r="13" fill="url(#ember)"/><circle r="4.6" fill="url(#coal)"/><circle class="dust" r="8.5" fill="none" stroke="#ffb08f" stroke-width="1.3" stroke-dasharray="7 4 2 4"/>'
     out = f'<circle r="25" fill="url(#halo)"/><use href="#look{look}"/>'
     if label:
-        out += text(0, -20, label, 13, INK, "middle").replace(
+        out += text(0, -20, label, 13, LABEL, "middle").replace(
             "<g ", '<g stroke="#07060f" stroke-width="260" stroke-linejoin="round" paint-order="stroke" ', 1)
     return out
 
@@ -182,7 +205,7 @@ def draw(pulls):
     waiting = sum(p[1] == "open" for p in pulls)
     projects = len({p[0] for p in merged})
     back, front, still = moons(pulls)
-    paths = "".join(f'<path id="orbit{i}" d="{orbit_path(r)}" fill="none" stroke="#c9b8ff" stroke-width=".8" opacity=".2"/>'
+    paths = "".join(f'<path id="orbit{i}" d="{orbit_path(r)}" fill="none" stroke="#8d84ab" stroke-width=".9" opacity=".45"/>'
                     for i, (r, _) in enumerate(ORBITS))
     looks = "".join(picture(f"moon{i}", -13, -13, 26, 26, f'id="look{i}"') for i in range(MOON_LOOKS))
     stats, x = "", 40
@@ -202,10 +225,10 @@ def draw(pulls):
 <defs>
 <clipPath id="card"><rect width="{WIDTH}" height="{HEIGHT}" rx="16"/></clipPath>
 <radialGradient id="halo"><stop offset=".3" stop-color="#cfe4ff" stop-opacity=".5"/><stop offset="1" stop-color="#cfe4ff" stop-opacity="0"/></radialGradient>
-<radialGradient id="ember"><stop offset="0" stop-color="{CORAL}" stop-opacity=".7"/><stop offset="1" stop-color="{CORAL}" stop-opacity="0"/></radialGradient>
+<radialGradient id="ember"><stop offset="0" stop-color="#ff8a6b" stop-opacity=".7"/><stop offset="1" stop-color="#ff8a6b" stop-opacity="0"/></radialGradient>
 <radialGradient id="coal" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff1d6"/><stop offset=".45" stop-color="#ff9d6e"/><stop offset="1" stop-color="#8a2b4a"/></radialGradient>
 <radialGradient id="flare"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-<linearGradient id="trail"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient>
+<linearGradient id="trail"><stop offset="0" stop-color="#14121f" stop-opacity="0"/><stop offset="1" stop-color="#14121f"/></linearGradient>
 {looks}
 </defs>
 <g clip-path="url(#card)">
@@ -219,6 +242,7 @@ def draw(pulls):
 {text(40, 62, "CONTRIBUTION ORBIT", 30, INK, font="bold")}
 {text(40, 88, "every pull request to someone else's project becomes a moon", 16, SOFT)}
 {stats}
+<rect x=".5" y=".5" width="{WIDTH - 1}" height="{HEIGHT - 1}" rx="16" fill="none" stroke="#dcd9e4"/>
 <use href="#look0" transform="translate(604 526) scale(.7)"/>{text(622, 531, "merged = a full moon", 15, INK)}
 <circle cx="604" cy="550" r="10" fill="url(#ember)"/><circle cx="604" cy="550" r="4.6" fill="url(#coal)"/>{text(622, 555, "in review = still forming", 15, INK)}
 </g>

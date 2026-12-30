@@ -76,48 +76,21 @@ def blur(image, radius):
 
 
 def background():
+    """White, with a black corona behind Saturn: the negative of a solar eclipse."""
     px, py = grid(W * SCALE, H * SCALE)
-    x, y = px / SCALE, py / SCALE
-    flat = lambda k, z=0: np.dstack([x * k, y * k, np.full_like(x, z)])
-    sky = np.zeros(x.shape + (3,)) + np.array([5, 5, 14])
-    # Nebula running along the ring direction.
-    along, across = x * np.cos(TILT) + y * np.sin(TILT), -x * np.sin(TILT) + y * np.cos(TILT)
-    cloud = fbm(np.dstack([along / 210, across / 95, np.full_like(x, 3.)]), 11)
-    band = np.exp(-((across - (CY * np.cos(TILT) - CX * np.sin(TILT))) / 190) ** 2)
-    sky += (smooth(.42, .8, cloud) * band)[..., None] * np.array([58, 44, 128])
-    sky += (smooth(.5, .85, fbm(flat(1 / 150, 9), 23)) * band)[..., None] * np.array([120, 44, 66])
-    # Backlight glow behind the planet.
-    d = np.hypot(x - CX, (y - CY + 62) * 1.15)
-    sky += np.exp(-(d / 118) ** 2)[..., None] * np.array([150, 92, 60]) + np.exp(-(d / 230) ** 2)[..., None] * np.array([46, 28, 48])
-    sky += galaxy(x, y, 690, 116, 150)
-    # Fine star dust; the bright, twinkling ones are drawn as vectors.
-    rng = np.random.default_rng(5)
-    dust = np.zeros(x.shape + (3,))
-    for _ in range(900):
-        a, b = rng.integers(2, W * SCALE - 2), rng.integers(2, H * SCALE - 2)
-        tint = np.array([[255, 255, 255], [190, 212, 255], [255, 214, 180]][rng.integers(3)])
-        dust[b, a] += tint * rng.uniform(.3, 1.6) ** 2
-    return sky + blur(dust, .9) * 2.4
-
-
-def galaxy(x, y, gx, gy, size):
-    """A tilted spiral: patchy arms, dark dust lanes, pink star-forming knots, a warm core."""
-    turn, squash = np.radians(-24), .46
-    u = ((x - gx) * np.cos(turn) + (y - gy) * np.sin(turn)) / size
-    v = (-(x - gx) * np.sin(turn) + (y - gy) * np.cos(turn)) / size / squash
-    r, angle = np.hypot(u, v), np.arctan2(v, u)
-    wind = angle - 3.6 * np.log(r + .06)
-    p = np.dstack([u * 7, v * 7, np.zeros_like(u)])
-    rough = fbm(p, 41, 5)
-    arms = (.5 + .5 * np.cos(2 * wind + (rough - .5) * 3.2)) ** 1.6 * .7 + (.5 + .5 * np.cos(5 * wind + rough * 4)) * .3
-    disc = np.exp(-(r / .43) ** 1.7)
-    light = disc * (.22 + 1.1 * arms) * (.35 + 1.25 * rough)
-    dust = smooth(.46, .78, fbm(p * 1.7 + 4, 57, 4)) * smooth(.1, .3, r)
-    color = ramp(r, [(0, (255, 226, 190)), (.14, (255, 178, 160)), (.34, (190, 120, 200)), (.62, (104, 118, 232)), (1, (60, 80, 190))])
-    out = color * (light * (1 - .6 * dust))[..., None] * 1.45
-    knots = smooth(.74, .95, noise(p * 3.4, 73)) * disc * arms * smooth(.12, .3, r)
-    out += knots[..., None] * np.array([255, 130, 190]) * 1.9
-    return out + np.exp(-(r / .085) ** 1.5)[..., None] * np.array([255, 232, 200])
+    x, y = px / SCALE - CX, py / SCALE - CY - 8
+    along, across = x * np.cos(TILT) + y * np.sin(TILT), (-x * np.sin(TILT) + y * np.cos(TILT)) / .52
+    far, angle = np.hypot(along, across), np.arctan2(across, along)
+    spin = np.dstack([np.cos(angle), np.sin(angle), np.zeros_like(x)])
+    # Streamers: the edge reaches further out in some directions, plus fine radial wisps.
+    reach = 1 + .34 * (fbm(spin * 1.6 + 4, 31, 3) - .5) + .10 * (fbm(spin * 9 + 4, 47, 3) - .5)
+    wisps = fbm(np.dstack([spin[..., 0] * 14, spin[..., 1] * 14, far / 90]) + 20, 61, 4) - .5
+    m = far / reach + wisps * 20 * smooth(230, 340, far)
+    dark = 1 - smooth(250, 405, m)
+    dark = dark ** 1.15
+    ink = np.array([6, 5, 12])
+    paper = np.array([255, 255, 255])
+    return paper * (1 - dark[..., None]) + ink * dark[..., None]
 
 
 # --------------------------------------------------------------- Saturn
@@ -237,7 +210,7 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     wanted = sys.argv[1:] or ["sky", "saturn", "moons"]     # name one to render only that
     if "sky" in wanted:
-        save("sky.webp", background(), 82)
+        save("sky.webp", background(), 90)
     if "saturn" in wanted:
         save("saturn.webp", saturn(), 88)
     if "moons" in wanted:
