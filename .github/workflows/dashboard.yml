@@ -2,11 +2,11 @@ name: Update dashboard
 
 on:
   schedule:
-    - cron: "37 * * * *" # hourly, so the light in the room keeps up with the time in India
+    - cron: "37 * * * *" # hourly
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["scripts/dashboard.py", "assets/glyphs/**", ".github/workflows/dashboard.yml"]
+    paths: ["scripts/dashboard.py", "assets/glyphs/**", "assets/saturn/**", ".github/workflows/dashboard.yml"]
 
 permissions:
   contents: write
