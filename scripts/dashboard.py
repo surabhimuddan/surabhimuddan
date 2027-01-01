@@ -28,11 +28,11 @@ GLYPHS = json.loads((ROOT / "assets" / "glyphs" / "glyphs.json").read_text())
 
 WIDTH, HEIGHT = 840, 580
 CX, CY, TILT, SIN = 420, 300, 14, .27          # must match render_space.py
-ORBITS = [(292, 82), (318, 103), (343, 124), (367, 145), (390, 166)]   # long and short radius
+ORBITS = [(288, 80, 14), (306, 98, 11), (338, 116, 17), (356, 144, 12.5), (392, 162, 15)]   # long and short radius, tilt
 LAP = 110                                      # seconds; shared, so the moons keep their distance
-MAX_MOONS, MAX_LABELS, MOON_LOOKS = 36, 6, 4
-MOON_SIZES = [13, 18, 9.5, 15, 11]             # radii, dealt out in turn so neighbours differ
-EMBER_SIZES = [4.6, 6.8, 3.4, 5.6, 4]
+MAX_MOONS, MAX_LABELS, MOON_LOOKS = 36, 6, 8
+MOON_SIZES = [15, 6, 23, 8.5, 5, 12, 7, 18, 4.5, 10, 6.5]   # radii, like real moons: a few big, many small
+EMBER_SIZES = [4.6, 7.4, 3, 5.4, 3.6, 2.6, 6.2]
 INK, SOFT, GOLD, CORAL = "#14121f", "#454056", "#a8620a", "#d1452b"
 STARS = ["#14121f", "#4b3f8f", "#4b3f8f", "#d1452b", "#c98a1c", "#2f6fb5"]
 
@@ -100,9 +100,9 @@ def point(orbit, turn):
     return x1 + (x2 - x1) * f, y1 + (y2 - y1) * f
 
 
-def lap(long, short):
+def lap(long, short, degrees):
     """360 points evenly spaced along an orbit, because that is how the animation travels it."""
-    tilt, fine = math.radians(TILT), []
+    tilt, fine = math.radians(degrees), []
     for i in range(3601):
         x, y = long * math.cos(math.pi * i / 1800), short * math.sin(math.pi * i / 1800)
         fine.append((CX + x * math.cos(tilt) - y * math.sin(tilt), CY + x * math.sin(tilt) + y * math.cos(tilt)))
@@ -121,8 +121,8 @@ LAPS = [lap(*orbit) for orbit in ORBITS]
 
 
 def orbit_path(orbit):
-    (long, short), (x1, y1), (x2, y2) = ORBITS[orbit], point(orbit, 0), point(orbit, .5)
-    arc = f"A{long} {short} {TILT} 0 1"
+    (long, short, tilt), (x1, y1), (x2, y2) = ORBITS[orbit], point(orbit, 0), point(orbit, .5)
+    arc = f"A{long} {short} {tilt} 0 1"
     return f"M{x1:.1f} {y1:.1f}{arc} {x2:.1f} {y2:.1f}{arc} {x1:.1f} {y1:.1f}Z"
 
 
@@ -183,53 +183,52 @@ def ring_glints():
     return out
 
 
+def radius(state, index):
+    return EMBER_SIZES[index % 7] if state == "open" else MOON_SIZES[index % 11]
+
+
 def moon_shape(state, index, scale, label):
+    size = radius(state, index) * scale
     if state == "open":
-        size = EMBER_SIZES[index % 5] * scale
         return (f'<g transform="scale({size / 4.6:.2f})"><circle r="12" fill="url(#ember)"/><circle r="4.6" fill="url(#coal)"/>'
                 '<circle class="dust" r="8" fill="none" stroke="#f0805f" stroke-width="1.1" stroke-dasharray="7 4 2 4"/></g>')
-    size = MOON_SIZES[index % 5] * scale
-    body = f'<use href="#look{index % MOON_LOOKS}" transform="scale({size / 13:.2f})"/>'
-    if index % 5 == 1:  # the biggest ones get a little ring of their own
-        band = f'fill="none" stroke="#b98a5e" stroke-width="{size * .17:.1f}"'
-        a, b = size * 1.65, size * .46
-        body = (f'<g transform="rotate(-18)"><path d="M{-a:.1f} 0A{a:.1f} {b:.1f} 0 0 1 {a:.1f} 0" {band}/>{body}'
-                f'<path d="M{-a:.1f} 0A{a:.1f} {b:.1f} 0 0 0 {a:.1f} 0" {band}/></g>')
-    out = f'<circle r="{size * 1.7:.1f}" fill="url(#halo)"/>{body}'
+    out = f'<use href="#look{index % MOON_LOOKS}" transform="rotate({index * 37 % 50 - 25}) scale({size / 13:.2f})"/>'
     if label:
         out += text(0, -round(size + 8), label, 13, INK, "middle").replace(
             "<g ", '<g stroke="#fff" stroke-width="260" stroke-linejoin="round" paint-order="stroke" ', 1)
     return out
 
 
-def arrange(pulls):
-    """Place every moon as (orbit, turn, index, repo, state). Embers go inside, merged moons outside.
+def arrange(pulls, scale):
+    """Scatter the moons: a list of (orbit, turn, index, repo, state). Embers keep to the inner orbits.
 
-    All moons share one lap time, and each group is dealt out in turn around the lap while
-    hopping between its orbits. So neighbours are always on different orbits, and a moon
-    never catches up with another one.
+    Spots are random, so it looks natural, but a spot only counts if the moon stays clear of all
+    the others for a whole lap. They share one lap time, so that holds forever.
     """
-    merged = [(i, *p[:2]) for i, p in enumerate(p for p in pulls[::-1] if p[1] == "merged")][-MAX_MOONS:]
-    forming = [(i, *p[:2]) for i, p in enumerate(p for p in pulls[::-1] if p[1] == "open")]
-    forming = forming[-(MAX_MOONS - len(merged)):] if len(merged) < MAX_MOONS else []
-    outer = [4] if len(merged) <= MAX_LABELS else [4, 2, 3] if forming else [4, 1, 3, 0, 2]
-    inner = [0, 1, 2] if outer == [4] else [0, 1]
-    place = lambda group, orbits, offset: [(orbits[i % len(orbits)], (offset + i / len(group)) % 1, *moon)
-                                           for i, moon in enumerate(group)]
-    fixed = place(merged, outer, .04)
-
-    def gap(offset):  # closest approach between the two groups over a lap
-        return min((math.dist(point(o, t + k / 24), point(o2, t2 + k / 24))
-                    for o, t, *_ in place(forming, inner, offset) for o2, t2, *_ in fixed for k in range(24)), default=0)
-
-    best = max((i / 40 / max(len(forming), 1) for i in range(40)), key=gap)
-    return place(forming, inner, best) + fixed
+    groups = {state: [(i, *p[:2]) for i, p in enumerate(p for p in pulls[::-1] if p[1] == state)] for state in ("merged", "open")}
+    chosen = groups["merged"][-MAX_MOONS:]
+    chosen += groups["open"][-(MAX_MOONS - len(chosen)):] if len(chosen) < MAX_MOONS else []
+    labelled = len(groups["merged"]) <= MAX_LABELS
+    rng, done = random.Random(8), []
+    for index, repo, state in sorted(chosen, key=lambda m: -radius(m[2], m[0])):  # big ones first
+        size, best = radius(state, index) * scale * (1.8 if state == "open" else 1), None
+        orbits = [0, 1, 2] if state == "open" else [3, 4] if labelled else [2, 3, 4] if size > 14 else [1, 2, 3, 4]
+        for _ in range(60):
+            orbit, turn = rng.choice(orbits), rng.random()
+            track = [point(orbit, turn + k / 40) for k in range(40)]
+            room = min((math.dist(p, q) - size - other for path, other, _ in done for p, q in zip(track, path)), default=99)
+            if best is None or room > best[0]:
+                best = room, track, orbit, turn
+            if room > (45 if labelled and state == "merged" else 9):
+                break
+        done.append((best[1], size, (best[2], best[3], index, repo, state)))
+    return [moon for *_, moon in done]
 
 
 def moons(pulls):
     """Returns (behind the planet, in front of it, still picture for reduced motion)."""
-    placed = arrange(pulls)
-    scale = 1 if len(placed) <= 24 else .88
+    scale = 1 if len(pulls) <= 32 else .85
+    placed = arrange(pulls, scale)
     labelled = sum(m[4] == "merged" for m in placed) <= MAX_LABELS
     back, front, still = "", "", ""
     for orbit, turn, index, repo, state in placed:
@@ -251,7 +250,7 @@ def draw(pulls):
     waiting = sum(p[1] == "open" for p in pulls)
     projects = len({p[0] for p in merged})
     back, front, still = moons(pulls)
-    paths = "".join(f'<path id="orbit{i}" d="{orbit_path(i)}" fill="none" stroke="#8d84ab" stroke-width=".8" opacity=".38"/>'
+    paths = "".join(f'<path id="orbit{i}" d="{orbit_path(i)}" fill="none" stroke="#8d84ab" stroke-width=".8" opacity=".3"/>'
                     for i in range(len(ORBITS)))
     looks = "".join(picture(f"moon{i}", -13, -13, 26, 26, f'id="look{i}"') for i in range(MOON_LOOKS))
     stats, x = "", 40
@@ -270,7 +269,6 @@ def draw(pulls):
 </style>
 <defs>
 <clipPath id="card"><rect width="{WIDTH}" height="{HEIGHT}" rx="16"/></clipPath>
-<radialGradient id="halo"><stop offset=".3" stop-color="#7d8fd6" stop-opacity=".32"/><stop offset="1" stop-color="#7d8fd6" stop-opacity="0"/></radialGradient>
 <radialGradient id="ember"><stop offset="0" stop-color="#ff8a6b" stop-opacity=".7"/><stop offset="1" stop-color="#ff8a6b" stop-opacity="0"/></radialGradient>
 <radialGradient id="coal" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff1d6"/><stop offset=".45" stop-color="#ff9d6e"/><stop offset="1" stop-color="#8a2b4a"/></radialGradient>
 <radialGradient id="flare"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>

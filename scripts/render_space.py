@@ -157,40 +157,57 @@ def saturn(aa=2):
 # --------------------------------------------------------------- moons
 
 
-def moon(seed, stops, size=112, aa=3):
-    """A cratered moon with exaggerated mineral colours and bright ray craters."""
-    n = size * aa
+def moon(seed, stops, craters=70, rays=0, seas=0, cracks=0, lumpy=0, size=128, aa=3):
+    """A rocky moon: real dents for craters, lit from the upper left. `lumpy` ones are not round."""
+    n, rng = size * aa, np.random.default_rng(seed)
     px, py = grid(n, n)
     x, y = (px / n * 2 - 1) * 1.04, -(py / n * 2 - 1) * 1.04
+    angle = np.arctan2(y, x)
+    edge = 1 - lumpy * (.55 * np.sin(angle + seed) ** 2 + .9 * fbm(np.dstack([np.cos(angle) + 3, np.sin(angle) + 3, 0 * x]) * 1.3, seed, 3))
+    x, y = x / edge, y / edge
     d = np.hypot(x, y)
     z = np.sqrt(np.clip(1 - d ** 2, 0, None))
     p = np.dstack([x, y, z])
-    warp = p * 1.7 + (fbm(p * 2 + 5, seed, 4)[..., None] - .5) * 1.6
-    color = ramp(np.clip((fbm(warp, seed + 9) - .28) / .44, 0, 1), stops)
-    seas = smooth(.5, .62, fbm(p * 1.5 + 9, seed + 20, 5))
-    color = color * (1 - .72 * seas[..., None]) + seas[..., None] * np.array([14, 20, 70]) * .8
-    color *= (.6 + .8 * fbm(p * 7, seed + 30, 4))[..., None]
-    rng = np.random.default_rng(seed)
-    for k in range(3):
-        c = unit([rng.uniform(-.7, .7), rng.uniform(-.7, .7), .7])
+    rough = fbm(p * 3 + 5, seed + 9)
+    height, bright = .10 * rough + .05 * fbm(p * 9 + 5, seed + 3, 4), np.zeros_like(x)
+    for k in range(craters):  # a few big ones, many small
+        c, r = unit(rng.normal(size=3) + [0, 0, .6]), .05 + .30 * rng.random() ** 5
+        far = np.arccos(np.clip(p @ c, -1, 1)) / r
+        height += r * .34 * (np.exp(-((far - 1) / .22) ** 2) * .55 - (1 - smooth(.55, 1, far)))
+    for k in range(rays):
+        c = unit([rng.uniform(-.6, .6), rng.uniform(-.6, .6), .8])
         far = np.arccos(np.clip(p @ c, -1, 1))
         side = unit(np.cross(c, [.3, 1, .2]))
         theta = np.arctan2(p @ np.cross(c, side), p @ side)
-        rays = noise(np.dstack([np.cos(theta) * 6 + 9, np.sin(theta) * 6 + 9, np.full_like(x, k)]), seed + k) ** 2.2
-        color += ((np.exp(-(far / .1) ** 2) + rays * 1.5 * np.exp(-far / .3)) * (1 - .25 * k))[..., None] * np.array([255, 236, 214])
-    shade = .2 + .95 * np.clip(p @ unit([-.45, .6, .66]), 0, 1)
-    color = color * shade[..., None] + ((1 - z) ** 3 * smooth(-.2, 1, y - .5 * x))[..., None] * np.array([150, 220, 255])
+        streak = noise(np.dstack([np.cos(theta) * 6 + 9, np.sin(theta) * 6 + 9, np.full_like(x, k)]), seed + k) ** 2.5
+        bright += np.exp(-(far / .09) ** 2) + streak * 1.3 * np.exp(-far / .35)
+    color = ramp(np.clip((fbm(p * 1.8 + 7, seed + 20) - .3) / .4, 0, 1), stops)
+    if seas:
+        color *= (1 - seas * smooth(.47, .58, fbm(p * 1.4 + 9, seed + 31, 5)))[..., None]
+    if cracks:
+        line = np.abs(fbm(p * 1.7 + 4, seed + 40, 4) - .5)
+        color = color + (np.exp(-(line / .012) ** 2) * cracks)[..., None] * (np.array([128, 74, 52]) - color)
+    color = color * (.72 + .56 * rough)[..., None] + bright[..., None] * np.array([120, 116, 108])
+    down, across = np.gradient(height, 2.08 / n)
+    normal = p + np.dstack([-across, down, 0 * x]) * .6
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    light = np.clip(normal @ unit([-.62, .52, .58]), 0, 1) ** .8
+    color = color * (.20 + 1.08 * light)[..., None]
     a = np.clip((1 - d) * n / 2 + .5, 0, 1)
     shrink = lambda v: v.reshape(size, aa, size, aa, -1).mean((1, 3))
     pa, al = shrink(np.clip(color, 0, 255) * a[..., None]), shrink(a[..., None])
     return np.dstack([pa / np.maximum(al, 1e-4), al * 255])
 
 
-MINERALS = [
-    [(0, (30, 60, 150)), (.35, (70, 210, 220)), (.6, (240, 220, 160)), (.8, (240, 130, 120)), (1, (200, 120, 220))],
-    [(0, (90, 30, 110)), (.35, (240, 110, 120)), (.6, (255, 200, 140)), (.8, (120, 210, 210)), (1, (90, 120, 230))],
-    [(0, (20, 80, 110)), (.35, (110, 220, 150)), (.6, (230, 235, 150)), (.8, (240, 150, 90)), (1, (220, 90, 120))],
-    [(0, (50, 40, 150)), (.35, (150, 110, 240)), (.6, (240, 170, 220)), (.8, (150, 220, 250)), (1, (240, 220, 200))],
+MOONS = [
+    dict(stops=[(0, (150, 148, 146)), (1, (222, 219, 212))], rays=2, seas=.5),                            # like our Moon
+    dict(stops=[(0, (92, 80, 74)), (1, (150, 132, 120))], craters=45, lumpy=.34),                         # dark potato
+    dict(stops=[(0, (206, 214, 222)), (1, (250, 248, 240))], craters=12, cracks=.85),                     # cracked ice
+    dict(stops=[(0, (176, 96, 44)), (.45, (232, 184, 92)), (1, (248, 226, 158))], craters=26, seas=.35),  # sulphur
+    dict(stops=[(0, (110, 62, 50)), (1, (190, 118, 88))], craters=95, rays=1),                            # rust
+    dict(stops=[(0, (70, 92, 150)), (.4, (120, 180, 190)), (.7, (214, 170, 170)), (1, (176, 130, 200))], rays=3, seas=.45),  # minerals
+    dict(stops=[(0, (112, 128, 146)), (1, (176, 190, 202))], craters=110),                                # blue-grey, battered
+    dict(stops=[(0, (150, 122, 92)), (1, (208, 184, 148))], craters=36, lumpy=.26),                       # tan rock
 ]
 
 
@@ -207,5 +224,5 @@ if __name__ == "__main__":
     if "saturn" in wanted:
         save("saturn.webp", saturn(), 88)
     if "moons" in wanted:
-        for i, stops in enumerate(MINERALS):
-            save(f"moon{i}.webp", moon(100 + i * 50, stops), 88)
+        for i, look in enumerate(MOONS):
+            save(f"moon{i}.webp", moon(100 + i * 50, **look), 88)
