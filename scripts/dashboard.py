@@ -28,8 +28,11 @@ GLYPHS = json.loads((ROOT / "assets" / "glyphs" / "glyphs.json").read_text())
 
 WIDTH, HEIGHT = 840, 580
 CX, CY, TILT, SIN = 420, 300, 14, .27          # must match render_space.py
-ORBITS = [(300, 58), (340, 76), (388, 104)]    # radius, seconds per lap
-MAX_MOONS, MAX_LABELS, MOON_LOOKS = 45, 6, 4
+ORBITS = [(292, 82), (318, 103), (343, 124), (367, 145), (390, 166)]   # long and short radius
+LAP = 110                                      # seconds; shared, so the moons keep their distance
+MAX_MOONS, MAX_LABELS, MOON_LOOKS = 36, 6, 4
+MOON_SIZES = [13, 18, 9.5, 15, 11]             # radii, dealt out in turn so neighbours differ
+EMBER_SIZES = [4.6, 6.8, 3.4, 5.6, 4]
 INK, SOFT, GOLD, CORAL = "#14121f", "#454056", "#a8620a", "#d1452b"
 STARS = ["#14121f", "#4b3f8f", "#4b3f8f", "#d1452b", "#c98a1c", "#2f6fb5"]
 
@@ -89,16 +92,37 @@ def picture(name, x, y, width, height, extra=""):
     return f'<image {extra} x="{x}" y="{y}" width="{width}" height="{height}" href="data:image/webp;base64,{data}"/>'
 
 
-def point(radius, turn):
-    """Where a moon is after `turn` of a lap. It leaves from the right and passes in front first."""
-    angle, tilt = 2 * math.pi * turn, math.radians(TILT)
-    x, y = radius * math.cos(angle), radius * SIN * math.sin(angle)
-    return CX + x * math.cos(tilt) - y * math.sin(tilt), CY + x * math.sin(tilt) + y * math.cos(tilt)
+def point(orbit, turn):
+    """Where a moon is after `turn` of a lap at even speed. It starts at the right and passes in front first."""
+    table = LAPS[orbit]
+    (x1, y1), (x2, y2) = table[int(turn % 1 * 360)], table[(int(turn % 1 * 360) + 1) % 360]
+    f = turn % 1 * 360 % 1
+    return x1 + (x2 - x1) * f, y1 + (y2 - y1) * f
 
 
-def orbit_path(radius):
-    (x1, y1), (x2, y2) = point(radius, 0), point(radius, .5)
-    arc = f"A{radius} {radius * SIN:.1f} {TILT} 0 1"
+def lap(long, short):
+    """360 points evenly spaced along an orbit, because that is how the animation travels it."""
+    tilt, fine = math.radians(TILT), []
+    for i in range(3601):
+        x, y = long * math.cos(math.pi * i / 1800), short * math.sin(math.pi * i / 1800)
+        fine.append((CX + x * math.cos(tilt) - y * math.sin(tilt), CY + x * math.sin(tilt) + y * math.cos(tilt)))
+    gone = [0]
+    for p, q in zip(fine, fine[1:]):
+        gone.append(gone[-1] + math.dist(p, q))
+    points, i = [], 0
+    for k in range(360):
+        while gone[i] < gone[-1] * k / 360:
+            i += 1
+        points.append(fine[i])
+    return points
+
+
+LAPS = [lap(*orbit) for orbit in ORBITS]
+
+
+def orbit_path(orbit):
+    (long, short), (x1, y1), (x2, y2) = ORBITS[orbit], point(orbit, 0), point(orbit, .5)
+    arc = f"A{long} {short} {TILT} 0 1"
     return f"M{x1:.1f} {y1:.1f}{arc} {x2:.1f} {y2:.1f}{arc} {x1:.1f} {y1:.1f}Z"
 
 
@@ -152,43 +176,73 @@ def ring_glints():
     """Sparkles on the ring itself, on the half that passes in front."""
     out = ""
     for i, (scale, turn) in enumerate([(1.75, .30), (1.9, .43), (1.6, .19), (2.1, .08), (1.85, .56), (1.7, .93)]):
-        x, y = point(118 * scale, turn)
+        along, across = 118 * scale * math.cos(2 * math.pi * turn), 118 * scale * SIN * math.sin(2 * math.pi * turn)
+        tilt = math.radians(TILT)
+        x, y = CX + along * math.cos(tilt) - across * math.sin(tilt), CY + along * math.sin(tilt) + across * math.cos(tilt)
         out += sparkle(x, y, [15, 11, 9, 8, 10, 8][i], "#fff3e0", -i * 1.7, 5)
     return out
 
 
-def moon_shape(state, look, label):
+def moon_shape(state, index, scale, label):
     if state == "open":
-        return '<circle r="13" fill="url(#ember)"/><circle r="4.6" fill="url(#coal)"/><circle class="dust" r="8.5" fill="none" stroke="#ffb08f" stroke-width="1.3" stroke-dasharray="7 4 2 4"/>'
-    out = f'<circle r="25" fill="url(#halo)"/><use href="#look{look}"/>'
+        size = EMBER_SIZES[index % 5] * scale
+        return (f'<g transform="scale({size / 4.6:.2f})"><circle r="12" fill="url(#ember)"/><circle r="4.6" fill="url(#coal)"/>'
+                '<circle class="dust" r="8" fill="none" stroke="#f0805f" stroke-width="1.1" stroke-dasharray="7 4 2 4"/></g>')
+    size = MOON_SIZES[index % 5] * scale
+    body = f'<use href="#look{index % MOON_LOOKS}" transform="scale({size / 13:.2f})"/>'
+    if index % 5 == 1:  # the biggest ones get a little ring of their own
+        band = f'fill="none" stroke="#b98a5e" stroke-width="{size * .17:.1f}"'
+        a, b = size * 1.65, size * .46
+        body = (f'<g transform="rotate(-18)"><path d="M{-a:.1f} 0A{a:.1f} {b:.1f} 0 0 1 {a:.1f} 0" {band}/>{body}'
+                f'<path d="M{-a:.1f} 0A{a:.1f} {b:.1f} 0 0 0 {a:.1f} 0" {band}/></g>')
+    out = f'<circle r="{size * 1.7:.1f}" fill="url(#halo)"/>{body}'
     if label:
-        out += text(0, -20, label, 13, INK, "middle").replace(
+        out += text(0, -round(size + 8), label, 13, INK, "middle").replace(
             "<g ", '<g stroke="#fff" stroke-width="260" stroke-linejoin="round" paint-order="stroke" ', 1)
     return out
 
 
+def arrange(pulls):
+    """Place every moon as (orbit, turn, index, repo, state). Embers go inside, merged moons outside.
+
+    All moons share one lap time, and each group is dealt out in turn around the lap while
+    hopping between its orbits. So neighbours are always on different orbits, and a moon
+    never catches up with another one.
+    """
+    merged = [(i, *p[:2]) for i, p in enumerate(p for p in pulls[::-1] if p[1] == "merged")][-MAX_MOONS:]
+    forming = [(i, *p[:2]) for i, p in enumerate(p for p in pulls[::-1] if p[1] == "open")]
+    forming = forming[-(MAX_MOONS - len(merged)):] if len(merged) < MAX_MOONS else []
+    outer = [4] if len(merged) <= MAX_LABELS else [4, 2, 3] if forming else [4, 1, 3, 0, 2]
+    inner = [0, 1, 2] if outer == [4] else [0, 1]
+    place = lambda group, orbits, offset: [(orbits[i % len(orbits)], (offset + i / len(group)) % 1, *moon)
+                                           for i, moon in enumerate(group)]
+    fixed = place(merged, outer, .04)
+
+    def gap(offset):  # closest approach between the two groups over a lap
+        return min((math.dist(point(o, t + k / 24), point(o2, t2 + k / 24))
+                    for o, t, *_ in place(forming, inner, offset) for o2, t2, *_ in fixed for k in range(24)), default=0)
+
+    best = max((i / 40 / max(len(forming), 1) for i in range(40)), key=gap)
+    return place(forming, inner, best) + fixed
+
+
 def moons(pulls):
     """Returns (behind the planet, in front of it, still picture for reduced motion)."""
-    merged = [p for p in pulls if p[1] == "merged"][::-1][-MAX_MOONS:]
-    forming = [p for p in pulls if p[1] == "open"][:MAX_MOONS - len(merged)]
-    # Merged moons share the outer orbit, evenly spaced, so their names never run into each other.
-    lanes = [forming[1::2], forming[0::2], merged[-12:]]
-    for i, extra in enumerate(merged[:-12]):
-        lanes[i % 2].append(extra)
+    placed = arrange(pulls)
+    scale = 1 if len(placed) <= 24 else .88
+    labelled = sum(m[4] == "merged" for m in placed) <= MAX_LABELS
     back, front, still = "", "", ""
-    for lane, ((radius, period), members) in enumerate(zip(ORBITS, lanes)):
-        for i, (repo, state, _) in enumerate(members):
-            turn = (i / len(members) + [.04, .0, .07][lane]) % 1
-            name = repo.split("/")[1]
-            label = (name if len(name) <= 18 else name[:16] + "..") if lane == 2 and len(members) <= MAX_LABELS else ""
-            shape = moon_shape(state, i % MOON_LOOKS, label)
-            timing = f'dur="{period}s" begin="{-turn * period:.2f}s" repeatCount="indefinite"'
-            motion = f'<animateMotion {timing}><mpath href="#orbit{lane}"/></animateMotion>'
-            back += f"<g>{motion}{shape}</g>"
-            front += (f'<g>{motion}<animate attributeName="opacity" calcMode="discrete" values="1;0" '
-                      f'keyTimes="0;.5" {timing}/>{shape}</g>')
-            x, y = point(radius, turn)
-            still += f'<g transform="translate({x:.1f} {y:.1f})">{shape}</g>'
+    for orbit, turn, index, repo, state in placed:
+        name = repo.split("/")[1]
+        label = (name if len(name) <= 18 else name[:16] + "..") if labelled and state == "merged" else ""
+        shape = moon_shape(state, index, scale, label)
+        timing = f'dur="{LAP}s" begin="{-turn * LAP:.2f}s" repeatCount="indefinite"'
+        motion = f'<animateMotion {timing}><mpath href="#orbit{orbit}"/></animateMotion>'
+        back += f"<g>{motion}{shape}</g>"
+        front += (f'<g>{motion}<animate attributeName="opacity" calcMode="discrete" values="1;0" '
+                  f'keyTimes="0;.5" {timing}/>{shape}</g>')
+        x, y = point(orbit, turn)
+        still += f'<g transform="translate({x:.1f} {y:.1f})">{shape}</g>'
     return back, front, still
 
 
@@ -197,8 +251,8 @@ def draw(pulls):
     waiting = sum(p[1] == "open" for p in pulls)
     projects = len({p[0] for p in merged})
     back, front, still = moons(pulls)
-    paths = "".join(f'<path id="orbit{i}" d="{orbit_path(r)}" fill="none" stroke="#8d84ab" stroke-width=".9" opacity=".45"/>'
-                    for i, (r, _) in enumerate(ORBITS))
+    paths = "".join(f'<path id="orbit{i}" d="{orbit_path(i)}" fill="none" stroke="#8d84ab" stroke-width=".8" opacity=".38"/>'
+                    for i in range(len(ORBITS)))
     looks = "".join(picture(f"moon{i}", -13, -13, 26, 26, f'id="look{i}"') for i in range(MOON_LOOKS))
     stats, x = "", 40
     for value, label, color in [(len(merged), "merged moons", GOLD), (waiting, "still forming", CORAL), (projects, "projects", INK)]:
